@@ -1,7 +1,9 @@
 import matplotlib.pyplot as plt
 import numpy as np
+from scipy.stats import multivariate_normal
 
 from prml.linear.fisher_linear_discriminant import FisherLinearDiscriminant
+from prml.linear.gaussian_classifier import GaussianClassifier
 from prml.linear.least_square_classifier import LeastSquaresClassifier
 from prml.preprocessing.linear_feature import LinearFeature
 
@@ -154,3 +156,144 @@ def plot_fisher_projection(
     ax.set_ylabel("Density")
     ax.set_title(title)
     ax.legend()
+
+
+#####
+
+
+def plot_gaussian_classifier(
+    x: np.ndarray,
+    t: np.ndarray,
+    model: GaussianClassifier,
+    ax: plt.Axes,
+    posterior: bool = False,
+) -> plt.Axes:
+    classes = np.unique(t)
+
+    X1 = x[t == classes[0]]
+    X2 = x[t == classes[1]]
+
+    # I use C_1 and C_2 instead of C_0 and C_1
+    classes = classes + 1
+
+    color1 = "tab:blue"
+    color2 = "tab:orange"
+
+    # Plot training data
+    ax.scatter(
+        X1[:, 0],
+        X1[:, 1],
+        color=color1,
+        label=f"Class {classes[0]}",
+        marker="o",
+        zorder=-1,
+    )
+    ax.scatter(
+        X2[:, 0],
+        X2[:, 1],
+        color=color2,
+        label=f"Class {classes[1]}",
+        marker="x",
+        zorder=-1,
+    )
+
+    ### gaussian contours ###
+
+    # Create grid for Gaussian contours
+    x_min, x_max = x[:, 0].min() - 1, x[:, 0].max() + 1
+    y_min, y_max = x[:, 1].min() - 1, x[:, 1].max() + 1
+
+    xx, yy = np.meshgrid(
+        np.linspace(x_min, x_max, 300),
+        np.linspace(y_min, y_max, 300),
+    )
+
+    grid = np.column_stack((xx.ravel(), yy.ravel()))
+
+    Z1 = multivariate_normal.pdf(
+        grid,
+        mean=model.mu1,
+        cov=model.Sigma,
+    ).reshape(xx.shape)
+
+    Z2 = multivariate_normal.pdf(
+        grid,
+        mean=model.mu2,
+        cov=model.Sigma,
+    ).reshape(xx.shape)
+
+    ax.contour(
+        xx,
+        yy,
+        Z1,
+        levels=5,
+        colors=color1,
+        alpha=0.8,
+        zorder=-2,
+    )
+    ax.contour(
+        xx,
+        yy,
+        Z2,
+        levels=5,
+        colors=color2,
+        alpha=0.8,
+        linestyles="dashed",
+        zorder=-2,
+    )
+
+    ### Decision boundary: w[0]*x1 + w[1]*x2 + w0 = 0
+    boundary = model.decision_boundaries()[(0, 1)]
+    w0, w1, w2 = boundary
+
+    if not np.isclose(w2, 0):
+        x_line = np.linspace(x_min, x_max, 200)
+        y_line = -(w1 * x_line + w0) / w2
+
+        ax.plot(
+            x_line,
+            y_line,
+            color="purple",
+            linewidth=1.5,
+            label="Decision boundary",
+        )
+    else:
+        x_boundary = -w0 / w1
+        ax.axvline(
+            x_boundary,
+            color="purple",
+            linewidth=1.5,
+            label="Decision boundary",
+        )
+
+    ### Posterior
+    if posterior:
+        Z = model.predict_proba(grid)[:, 0].reshape(xx.shape)
+        contour = ax.contourf(
+            xx,
+            yy,
+            Z,
+            levels=np.linspace(0, 1, 11),
+            cmap="cividis",
+            alpha=0.6,
+            zorder=-3,
+        )
+
+        #        Probability contour lines
+        lines = ax.contour(
+            xx, yy, Z, levels=[0.1, 0.3, 0.5, 0.7, 0.9], colors="black", linewidths=0.4
+        )
+
+        ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
+        cbar = plt.colorbar(contour, ax=ax)
+        cbar.set_label(r"$p(C_1 \mid x)$")
+
+    ax.set_xlim(x_min, x_max)
+    ax.set_ylim(y_min, y_max)
+    ax.set_xlabel("$x_1$")
+    ax.set_ylabel("$x_2$")
+    ax.set_aspect("equal")
+    ax.legend()
+    ax.set_title(f"Gaussian Classifier. Prior = {model.prior}")
+
+    return ax

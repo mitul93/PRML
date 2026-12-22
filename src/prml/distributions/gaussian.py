@@ -25,7 +25,8 @@ class Gaussian(Distribution):
         self.var = sym.Symbol("sigma^2") if var is None else var
 
         super().__init__(
-            sym.exp(-((symbols.x - mu) ** 2) / (2 * var)) / sym.sqrt(2 * np.pi * var)
+            sym.exp(-((symbols.x - self.mu) ** 2) / (2 * self.var))
+            / sym.sqrt(2 * np.pi * self.var)
         )
 
     def ml(self, x: np.ndarray, unbiased: bool = False) -> None:

@@ -170,39 +170,15 @@ def plot_gaussian_linear_classifier(
     model: GaussianLinearClassifier,
     ax: plt.Axes,
     posterior: bool = False,
+    posterior_class: int = 0,
 ) -> plt.Axes:
-    classes = np.unique(t)
 
-    X1 = x[t == classes[0]]
-    X2 = x[t == classes[1]]
+    from itertools import combinations
 
-    # I use C_1 and C_2 instead of C_0 and C_1
-    classes = classes + 1
+    K = len(model.classes)
+    colors = plt.get_cmap("tab10").colors
 
-    color1 = "tab:blue"
-    color2 = "tab:orange"
-
-    # Plot training data
-    ax.scatter(
-        X1[:, 0],
-        X1[:, 1],
-        color=color1,
-        label=f"Class {classes[0]}",
-        marker="o",
-        zorder=-1,
-    )
-    ax.scatter(
-        X2[:, 0],
-        X2[:, 1],
-        color=color2,
-        label=f"Class {classes[1]}",
-        marker="x",
-        zorder=-1,
-    )
-
-    ### gaussian contours ###
-
-    # Create grid for Gaussian contours
+    # Create grid
     x_min, x_max = x[:, 0].min() - 1, x[:, 0].max() + 1
     y_min, y_max = x[:, 1].min() - 1, x[:, 1].max() + 1
 
@@ -213,65 +189,88 @@ def plot_gaussian_linear_classifier(
 
     grid = np.column_stack((xx.ravel(), yy.ravel()))
 
-    Z1 = multivariate_normal.pdf(
-        grid,
-        mean=model.mu1,
-        cov=model.Sigma,
-    ).reshape(xx.shape)
+    ### Plot training data and Gaussian contours ###
 
-    Z2 = multivariate_normal.pdf(
-        grid,
-        mean=model.mu2,
-        cov=model.Sigma,
-    ).reshape(xx.shape)
+    for k, class_label in enumerate(model.classes):
+        Xk = x[t == class_label]
+        color = colors[k % len(colors)]
 
-    ax.contour(
-        xx,
-        yy,
-        Z1,
-        levels=5,
-        colors=color1,
-        alpha=0.8,
-        zorder=-2,
-    )
-    ax.contour(
-        xx,
-        yy,
-        Z2,
-        levels=5,
-        colors=color2,
-        alpha=0.8,
-        linestyles="dashed",
-        zorder=-2,
-    )
-
-    ### Decision boundary: w[0]*x1 + w[1]*x2 + w0 = 0
-    boundary = model.decision_boundaries()[(0, 1)]
-    w0, w1, w2 = boundary
-
-    if not np.isclose(w2, 0):
-        x_line = np.linspace(x_min, x_max, 200)
-        y_line = -(w1 * x_line + w0) / w2
-
-        ax.plot(
-            x_line,
-            y_line,
-            color="purple",
-            linewidth=1.5,
-            label="Decision boundary",
-        )
-    else:
-        x_boundary = -w0 / w1
-        ax.axvline(
-            x_boundary,
-            color="purple",
-            linewidth=1.5,
-            label="Decision boundary",
+        # Training data
+        ax.scatter(
+            Xk[:, 0],
+            Xk[:, 1],
+            color=color,
+            label=f"Class {k + 1}",
+            marker="o" if k % 2 == 0 else "x",
+            zorder=-1,
         )
 
-    ### Posterior
+        # Gaussian contours
+        Z = multivariate_normal.pdf(
+            grid,
+            mean=model.means[k],
+            cov=model.Sigma,
+        ).reshape(xx.shape)
+
+        ax.contour(
+            xx,
+            yy,
+            Z,
+            levels=5,
+            colors=[color],
+            alpha=0.8,
+            linestyles="solid" if k % 2 == 0 else "dashed",
+            zorder=-2,
+        )
+
+    ### Decision boundaries ###
+
+    boundaries = model.decision_boundaries()
+
+    for i, j in combinations(range(K), 2):
+        # Pairwise boundary coefficients:
+        # w0 + w1*x1 + w2*x2 = 0
+        boundary = boundaries[(model.classes[i], model.classes[j])]
+
+        w0, w1, w2 = boundary
+
+        if np.isclose(w1, 0) and np.isclose(w2, 0):
+            continue
+
+        if not np.isclose(w2, 0):
+            x_line = np.linspace(x_min, x_max, 200)
+            y_line = -(w1 * x_line + w0) / w2
+
+            ax.plot(
+                x_line,
+                y_line,
+                color="purple",
+                linewidth=1.2,
+                alpha=0.8,
+                zorder=1,
+            )
+
+        else:
+            x_boundary = -w0 / w1
+
+            ax.axvline(
+                x_boundary,
+                color="purple",
+                linewidth=1.2,
+                alpha=0.8,
+                zorder=1,
+            )
+
+    ### Posterior probabilities ###
+
     if posterior:
-        Z = model.predict_proba(grid)[:, 0].reshape(xx.shape)
+        if not 0 <= posterior_class < K:
+            raise ValueError(f"posterior_class must be between 0 and {K - 1}.")
+
+        probabilities = model.predict_proba(grid)
+
+        Z = probabilities[:, posterior_class].reshape(xx.shape)
+
         contour = ax.contourf(
             xx,
             yy,
@@ -282,14 +281,31 @@ def plot_gaussian_linear_classifier(
             zorder=-3,
         )
 
-        #        Probability contour lines
         lines = ax.contour(
-            xx, yy, Z, levels=[0.1, 0.3, 0.5, 0.7, 0.9], colors="black", linewidths=0.4
+            xx,
+            yy,
+            Z,
+            levels=[0.1, 0.3, 0.5, 0.7, 0.9],
+            colors="black",
+            linewidths=0.4,
+        )
+
+        ax.clabel(
+            lines,
+            inline=True,
+            fontsize=9,
+            fmt="%.1f",
         )
 
         cbar = plt.colorbar(contour, ax=ax, shrink=0.5)
-        ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
-        cbar.ax.set_xlabel(r"$p(C_1 \mid x)$", fontsize=9, labelpad=5, rotation=90)
+
+        cbar.ax.set_xlabel(
+            rf"$p(C_{posterior_class + 1} \mid x)$",
+            fontsize=9,
+            labelpad=5,
+        )
+
+    ### Formatting ###
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
@@ -297,7 +313,10 @@ def plot_gaussian_linear_classifier(
     ax.set_ylabel("$x_2$")
     ax.set_aspect("equal")
     ax.legend()
-    ax.set_title(f"Gaussian Classifier. Prior = {model.prior}")
+
+    ax.set_title(
+        f"Gaussian Linear Classifier\n Prior = {model.priors}",
+    )
 
     return ax
 

@@ -5,12 +5,12 @@ import numpy as np
 
 class GaussianLinearClassifier:
     """
-    Fit a two-class Gaussian classifier with shared covariance.
-    It is probabilistic generative model.
-    It can be generalized for K class. To keep things simple, only 2 classes supported for now.
+    Fit a K-class Gaussian classifier with shared covariance.
 
-    PRML: Sections 4.2 and 4.2.1.
+        It is a probabilistic generative model, also known as
+        Gaussian Linear Discriminant Analysis (LDA).
 
+        PRML: Sections 4.2 and 4.2.1.
     """
 
     def __init__(
@@ -18,14 +18,12 @@ class GaussianLinearClassifier:
         prior: np.ndarray[np.float64] | None,
     ) -> None:
         """
-        Creates Gaussian Classifier.
-
-        prior : (D,) prior per class.
+        prior: (K,) prior probability for each class.
+               If None, priors are estimated from class frequencies.
         """
-
-        assert np.all((prior >= 0) & (prior <= 1)), (
-            "Prior probabilities must be between 0 and 1."
-        )
+        if prior is not None:
+            assert np.all(prior > 0), "Prior probabilities must be positive."
+            assert np.isclose(prior.sum(), 1.0), "Prior probabilities must sum to 1."
 
         self.prior = prior
 
@@ -35,79 +33,105 @@ class GaussianLinearClassifier:
         t: (N,) class labels, e.g. 0 and 1
         """
         self.classes = np.unique(t)
+        self.K = len(self.classes)
+        self.N, self.D = X.shape
 
-        if len(self.classes) != 2:
-            raise ValueError("This classifier supports exactly two classes.")
+        if self.K < 2:
+            raise ValueError("At least two classes are required.")
 
-        X1 = X[t == self.classes[0]]  # (n_class_0, D)
-        X2 = X[t == self.classes[1]]  # (n_class_1, D)
+        if self.prior is not None and len(self.classes) != len(self.prior):
+            raise ValueError("Prior size do not match with number of classes.")
 
-        self.N1, self.N2 = len(X1), len(X2)
-        self.N = self.N1 + self.N2
+        self.means = []
+        self.class_counts = []
+        centered_data = []
 
-        # Class means
-        self.mu1 = X1.mean(axis=0)  # (D,)
-        self.mu2 = X2.mean(axis=0)  # (D,)
+        # Calculate class means and centered data
+        for class_label in self.classes:
+            Xk = X[t == class_label]
+
+            self.class_counts.append(len(Xk))
+
+            mu_k = Xk.mean(axis=0)
+            self.means.append(mu_k)
+
+            centered_data.append(Xk - mu_k)
+
+        self.means = np.array(self.means)  # (K, D)
+        self.class_counts = np.array(self.class_counts)  # (K,)
 
         # Shared covariance matrix (maximum likelihood estimate)
-        X1_centered = X1 - self.mu1  # (N, D)
-        X2_centered = X2 - self.mu2  # (N, D)
+        X_centered = np.vstack(centered_data)  # (N, D)
 
-        # (D, D)
-        self.Sigma = (
-            X1_centered.T @ X1_centered + X2_centered.T @ X2_centered
-        ) / self.N
+        self.Sigma = (X_centered.T @ X_centered) / self.N  # (D, D)
 
         # Class priors
         if self.prior is None:
-            self.prior1 = self.N1 / self.N  # scalar
-            self.prior2 = self.N2 / self.N  # scalar
+            self.priors = self.class_counts / self.N  # (K,)
         else:
-            self.prior1 = self.prior[0]
-            self.prior2 = self.prior[1]
+            self.priors = self.prior
 
-        # Weights and bias Eq (4.66)
-        self.w = np.linalg.solve(self.Sigma, self.mu1 - self.mu2)  # (D,)
+        # Calculate weights: w_k = Sigma^-1 @ mu_k (Eq. 4.69)
+        # Shape: (K, D)
+        self.W = np.linalg.solve(self.Sigma, self.means.T).T
 
-        # Eq (4.67). This is more numerically stable than using pinv.
-        Sigma_inv_mu1 = np.linalg.solve(self.Sigma, self.mu1)  # (D,)
-        Sigma_inv_mu2 = np.linalg.solve(self.Sigma, self.mu2)  # (D,)
-
-        # scalar
-        self.w0 = (
-            -0.5 * self.mu1 @ Sigma_inv_mu1
-            + 0.5 * self.mu2 @ Sigma_inv_mu2
-            + np.log(self.prior1 / self.prior2)
-        )
+        # Calculate biases:
+        # w_k0 = -0.5 * mu_k.T @ Sigma^-1 @ mu_k + log(prior_k) (Eq. 4.70)
+        # Shape: (K,)
+        self.W0 = -0.5 * np.sum(self.means * self.W, axis=1) + np.log(self.priors)
 
         return self
 
     def decision_function(self, X):
-        # `a` (input to sigmoid function)
-        return X @ self.w + self.w0
-
-    def decision_boundaries(self) -> dict[tuple[int, int], np.ndarray]:
         """
-        Return hyperplane coefficients:
-            [w0, w1, w2, ..., wD]
+        Return discriminant scores.
 
-        The boundary equation is:
-            w0 + w1*x1 + w2*x2 + ... + wD*xD = 0
+        `a` in notebook.
+
+        X:      (N, D)
+        return: (N, K)
         """
-        return {(0, 1): np.concatenate(([self.w0], self.w))}
+        return X @ self.W.T + self.W0
+
+    def decision_boundaries(self) -> dict:
+        """
+        Return pairwise hyperplane coefficients.
+
+        Each boundary is:
+            w0 + w1*x1 + ... + wD*xD = 0
+
+        Returns:
+            Dictionary keyed by pairs of class labels.
+        """
+        from itertools import combinations
+
+        boundaries = {}
+
+        for i, j in combinations(range(self.K), 2):
+            weights = self.W[i] - self.W[j]
+            bias = self.W0[i] - self.W0[j]
+
+            boundaries[(self.classes[i], self.classes[j])] = np.concatenate(
+                ([bias], weights)
+            )
+
+        return boundaries
 
     def predict(self, X):
         scores = self.decision_function(X)
 
-        return np.where(scores >= 0, self.classes[0], self.classes[1])
+        # Select the class with the highest discriminant score
+        return self.classes[np.argmax(scores, axis=1)]
 
     def predict_proba(self, X):
-        a = self.decision_function(X)
+        scores = self.decision_function(X)
 
-        p1 = 1 / (1 + np.exp(-a))
-        p2 = 1 - p1
+        # Softmax, with numerical stabilization
+        scores = scores - scores.max(axis=1, keepdims=True)
 
-        return np.column_stack((p1, p2))
+        exp_scores = np.exp(scores)
+
+        return exp_scores / exp_scores.sum(axis=1, keepdims=True)
 
 
 class GaussianQuadraticDiscriminator:

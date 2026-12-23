@@ -4,7 +4,7 @@ from scipy.stats import multivariate_normal
 
 from prml.linear.fisher_linear_discriminant import FisherLinearDiscriminant
 from prml.linear.gaussian_classifier import (
-    GaussianClassifier,
+    GaussianLinearClassifier,
     GaussianQuadraticDiscriminator,
 )
 from prml.linear.least_square_classifier import LeastSquaresClassifier
@@ -164,10 +164,10 @@ def plot_fisher_projection(
 #####
 
 
-def plot_gaussian_classifier(
+def plot_gaussian_linear_classifier(
     x: np.ndarray,
     t: np.ndarray,
-    model: GaussianClassifier,
+    model: GaussianLinearClassifier,
     ax: plt.Axes,
     posterior: bool = False,
 ) -> plt.Axes:
@@ -287,9 +287,9 @@ def plot_gaussian_classifier(
             xx, yy, Z, levels=[0.1, 0.3, 0.5, 0.7, 0.9], colors="black", linewidths=0.4
         )
 
+        cbar = plt.colorbar(contour, ax=ax, shrink=0.5)
         ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
-        cbar = plt.colorbar(contour, ax=ax)
-        cbar.set_label(r"$p(C_1 \mid x)$")
+        cbar.ax.set_xlabel(r"$p(C_1 \mid x)$", fontsize=9, labelpad=5, rotation=90)
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
@@ -411,8 +411,8 @@ def plot_gaussian_quadratic_discriminator(
 
         ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
 
-        cbar = plt.colorbar(contour, ax=ax)
-        cbar.set_label(r"$p(C_1 \mid x)$")
+        cbar = plt.colorbar(contour, ax=ax, shrink=0.5)
+        cbar.ax.set_xlabel(r"$p(C_1 \mid x)$", fontsize=9, labelpad=5, rotation=90)
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)

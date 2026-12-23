@@ -3,9 +3,10 @@ from itertools import combinations
 import numpy as np
 
 
-class GaussianClassifier:
+class GaussianLinearClassifier:
     """
     Fit a two-class Gaussian classifier with shared covariance.
+    It is probabilistic generative model.
     It can be generalized for K class. To keep things simple, only 2 classes supported for now.
 
     PRML: Sections 4.2 and 4.2.1.

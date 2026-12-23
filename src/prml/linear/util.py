@@ -3,7 +3,10 @@ import numpy as np
 from scipy.stats import multivariate_normal
 
 from prml.linear.fisher_linear_discriminant import FisherLinearDiscriminant
-from prml.linear.gaussian_classifier import GaussianClassifier
+from prml.linear.gaussian_classifier import (
+    GaussianClassifier,
+    GaussianQuadraticDiscriminator,
+)
 from prml.linear.least_square_classifier import LeastSquaresClassifier
 from prml.preprocessing.linear_feature import LinearFeature
 
@@ -295,5 +298,128 @@ def plot_gaussian_classifier(
     ax.set_aspect("equal")
     ax.legend()
     ax.set_title(f"Gaussian Classifier. Prior = {model.prior}")
+
+    return ax
+
+
+def plot_gaussian_quadratic_discriminator(
+    x: np.ndarray,
+    t: np.ndarray,
+    model: GaussianQuadraticDiscriminator,
+    ax: plt.Axes,
+    posterior: bool = False,
+) -> plt.Axes:
+
+    from itertools import combinations
+
+    classes = model.classes
+    K = len(classes)
+
+    # Colors for classes
+    colors = plt.get_cmap("tab10").colors
+
+    # Plot training data
+    for k, class_label in enumerate(classes):
+        Xk = x[t == class_label]
+
+        ax.scatter(
+            Xk[:, 0],
+            Xk[:, 1],
+            color=colors[k],
+            label=f"Class {k + 1}",
+            marker="o" if k % 2 == 0 else "x",
+            zorder=-1,
+        )
+
+    ### Gaussian contours ###
+
+    # Create grid for Gaussian contours
+    x_min, x_max = x[:, 0].min() - 1, x[:, 0].max() + 1
+    y_min, y_max = x[:, 1].min() - 1, x[:, 1].max() + 1
+
+    xx, yy = np.meshgrid(
+        np.linspace(x_min, x_max, 300),
+        np.linspace(y_min, y_max, 300),
+    )
+
+    grid = np.column_stack((xx.ravel(), yy.ravel()))
+
+    # Plot Gaussian density contours for each class
+    for k in range(K):
+        Z = multivariate_normal.pdf(
+            grid,
+            mean=model.means[k],
+            cov=model.covariances[k],
+        ).reshape(xx.shape)
+
+        ax.contour(
+            xx,
+            yy,
+            Z,
+            levels=5,
+            colors=[colors[k]],
+            alpha=0.8,
+            linestyles="solid" if k % 2 == 0 else "dashed",
+            zorder=-2,
+        )
+
+    ### Decision boundaries ###
+
+    scores = model.decision_function(grid)
+
+    # Plot pairwise boundaries: g_i(x) = g_j(x)
+    for i, j in combinations(range(K), 2):
+        score_diff = (scores[:, i] - scores[:, j]).reshape(xx.shape)
+
+        # Only plot if the boundary crosses the grid
+        if score_diff.min() <= 0 <= score_diff.max():
+            ax.contour(
+                xx,
+                yy,
+                score_diff,
+                levels=[0],
+                colors="purple",
+                linewidths=1.5,
+                zorder=1,
+            )
+
+    ### Posterior ###
+
+    if posterior:
+        Z = model.predict_proba(grid)[:, 0].reshape(xx.shape)
+
+        contour = ax.contourf(
+            xx,
+            yy,
+            Z,
+            levels=np.linspace(0, 1, 11),
+            cmap="cividis",
+            alpha=0.6,
+            zorder=-3,
+        )
+
+        # Probability contour lines
+        lines = ax.contour(
+            xx,
+            yy,
+            Z,
+            levels=[0.1, 0.3, 0.5, 0.7, 0.9],
+            colors="black",
+            linewidths=0.4,
+            zorder=0,
+        )
+
+        ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
+
+        cbar = plt.colorbar(contour, ax=ax)
+        cbar.set_label(r"$p(C_1 \mid x)$")
+
+    ax.set_xlim(x_min, x_max)
+    ax.set_ylim(y_min, y_max)
+    ax.set_xlabel("$x_1$")
+    ax.set_ylabel("$x_2$")
+    ax.set_aspect("equal")
+    ax.legend()
+    ax.set_title(f"Gaussian Quadratic Discriminator. Prior = {model.priors}")
 
     return ax

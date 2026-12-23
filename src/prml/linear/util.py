@@ -260,7 +260,6 @@ def plot_gaussian_linear_classifier(
                 alpha=0.8,
                 zorder=1,
             )
-
     ### Posterior probabilities ###
 
     if posterior:
@@ -327,6 +326,7 @@ def plot_gaussian_quadratic_discriminator(
     model: GaussianQuadraticDiscriminator,
     ax: plt.Axes,
     posterior: bool = False,
+    posterior_class: int = 0,
 ) -> plt.Axes:
 
     from itertools import combinations
@@ -392,7 +392,7 @@ def plot_gaussian_quadratic_discriminator(
 
         # Only plot if the boundary crosses the grid
         if score_diff.min() <= 0 <= score_diff.max():
-            ax.contour(
+            contour = ax.contour(
                 xx,
                 yy,
                 score_diff,
@@ -402,10 +402,22 @@ def plot_gaussian_quadratic_discriminator(
                 zorder=1,
             )
 
-    ### Posterior ###
+            # only if more than 2 classes
+            if K > 2:
+                ax.clabel(
+                    contour,
+                    fmt={0: rf"$C_{model.classes[i] + 1}-C_{model.classes[j] + 1}$"},
+                    inline=True,
+                    fontsize=9,
+                )
 
     if posterior:
-        Z = model.predict_proba(grid)[:, 0].reshape(xx.shape)
+        if not 0 <= posterior_class < K:
+            raise ValueError(f"posterior_class must be between 0 and {K - 1}.")
+
+        probabilities = model.predict_proba(grid)
+
+        Z = probabilities[:, posterior_class].reshape(xx.shape)
 
         contour = ax.contourf(
             xx,
@@ -417,7 +429,6 @@ def plot_gaussian_quadratic_discriminator(
             zorder=-3,
         )
 
-        # Probability contour lines
         lines = ax.contour(
             xx,
             yy,
@@ -425,13 +436,22 @@ def plot_gaussian_quadratic_discriminator(
             levels=[0.1, 0.3, 0.5, 0.7, 0.9],
             colors="black",
             linewidths=0.4,
-            zorder=0,
         )
 
-        ax.clabel(lines, inline=True, fontsize=9, fmt="%.1f")
+        ax.clabel(
+            lines,
+            inline=True,
+            fontsize=9,
+            fmt="%.1f",
+        )
 
         cbar = plt.colorbar(contour, ax=ax, shrink=0.5)
-        cbar.ax.set_xlabel(r"$p(C_1 \mid x)$", fontsize=9, labelpad=5, rotation=90)
+
+        cbar.ax.set_xlabel(
+            rf"$p(C_{posterior_class + 1} \mid x)$",
+            fontsize=9,
+            labelpad=5,
+        )
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
@@ -439,6 +459,6 @@ def plot_gaussian_quadratic_discriminator(
     ax.set_ylabel("$x_2$")
     ax.set_aspect("equal")
     ax.legend()
-    ax.set_title(f"Gaussian Quadratic Discriminator. Prior = {model.priors}")
+    ax.set_title(f"Gaussian Quadratic Discriminator.\nPrior={model.priors}")
 
     return ax
